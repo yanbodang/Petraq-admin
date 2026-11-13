@@ -1,10 +1,10 @@
 import { Alert, Button, Card, Col, DatePicker, Descriptions, Drawer, Empty, Row, Select, Space, Spin, Table, Tabs, Tag, Typography } from 'antd';
 import dayjs, { Dayjs } from 'dayjs';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import MetricChart from '../components/MetricChart';
 import { useAuth } from '../auth/AuthContext';
 import { useLocale } from '../i18n';
-import { DeviceDiagnostic, DeviceHistoryPage, DevicePacket, GroupDevice, GroupSnapshot, groupSyncService, WellbeingMetric } from '../services/groupSyncService';
+import { DeviceDiagnostic, DeviceHistoryPage, DevicePacket, GroupDevice, GroupSnapshot, groupSyncService } from '../services/groupSyncService';
 
 type Tab = 'trends' | 'diagnostics' | 'raw';
 type Scope = { groupId: string; token: string };
@@ -38,41 +38,6 @@ function ReadError({ error }: { error?: string }) {
       ? translate('此时间段的数据较多，请缩短查询范围。', 'Choose a shorter time range.')
       : error;
   return <Alert type="error" showIcon message={translate('读取数据失败', 'Failed to load data')} description={reason} />;
-}
-
-function MetricChart({ title, metric, days }: { title: string; metric?: WellbeingMetric; days: number }) {
-  const { language, translate } = useLocale();
-  const timeFormat = new Intl.DateTimeFormat(language, days === 1
-    ? { hour: '2-digit', minute: '2-digit' }
-    : { month: 'short', day: 'numeric' });
-  const points = (metric?.points ?? [])
-    .map((point) => ({ ...point, timestamp: Date.parse(point.time) }))
-    .filter((point) => Number.isFinite(point.timestamp));
-  const unit = metric?.unit ?? '';
-  return (
-    <Card title={title}>
-      {points.some((point) => point.value !== null) ? (
-        <>
-          {metric?.value != null && (
-            <Typography.Paragraph>
-              {translate('期间均值', 'Period average')} <strong>{metric.value} {unit}</strong>
-            </Typography.Paragraph>
-          )}
-          <div role="img" aria-label={title} style={{ width: '100%', height: 250 }}>
-            <ResponsiveContainer>
-              <LineChart data={points} margin={{ top: 8, right: 18, bottom: 4, left: 8 }}>
-                <CartesianGrid vertical={false} strokeDasharray="4 6" />
-                <XAxis type="number" scale="time" dataKey="timestamp" domain={['dataMin', 'dataMax']} tickFormatter={(value) => timeFormat.format(value)} />
-                <YAxis unit={` ${unit}`} width={70} />
-                <Tooltip labelFormatter={(value) => timeFormat.format(Number(value))} formatter={(value: number) => [`${value} ${unit}`, title]} />
-                <Line type="linear" dataKey="value" stroke="#0f7c6d" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </>
-      ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={translate('这段时间暂无可展示数据', 'No data available for this period')} />}
-    </Card>
-  );
 }
 
 function MetricTrends({ groupId, token, range, subject, deviceId }: Scope & {

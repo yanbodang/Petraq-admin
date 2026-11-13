@@ -1,5 +1,7 @@
-import { Alert, Card, Space, Spin, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Descriptions, Drawer, Space, Spin, Table, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
+import { useState } from 'react';
+import FamilyDeviceTrends from '../components/FamilyDeviceTrends';
 import { useAuth } from '../auth/AuthContext';
 import { useLocale } from '../i18n';
 import { useRemoteGroupData } from '../hooks/useRemoteGroupData';
@@ -12,17 +14,23 @@ const statusColor = {
 };
 
 export default function UsersAndMembersPage() {
-  const { currentUser } = useAuth();
+  const { currentUser, session } = useAuth();
   const { translate } = useLocale();
   const role = currentUser?.role ?? 'family_admin';
   const data = getScopedData(role, currentUser?.familyId);
   const remote = useRemoteGroupData();
+  const [selectedMemberId, setSelectedMemberId] = useState<string>();
   const memberRows = remote.snapshot?.members.map((member) => ({
     ...member,
     userId: member.user_id,
     invitationState: 'accepted' as const,
     joinedAt: member.joined_at,
   })) ?? data.members;
+  const selectedMember = memberRows.find((member) => member.id === selectedMemberId);
+  const remoteMember = remote.snapshot?.members.find((member) => member.id === selectedMemberId);
+  const groupId = remote.snapshot?.group?.id ?? currentUser?.familyId;
+  const canReadHealth = remoteMember &&
+    (remoteMember.user_id === currentUser?.id || remoteMember.share_human_health);
 
   const userStatusLabel = (status: keyof typeof statusColor) => {
     const labels: Record<keyof typeof statusColor, string> = {
@@ -96,14 +104,18 @@ export default function UsersAndMembersPage() {
         </Card>
       ) : (
         <Card>
-          <Table
+          <Table<(typeof memberRows)[number]>
             rowKey="id"
             dataSource={memberRows}
             columns={[
               {
                 title: translate('成员', 'Member'),
                 dataIndex: 'name',
-                render: (value: string | undefined, record: { userId: string }) => value ?? userName(record.userId),
+                render: (value: string | undefined, record) => (
+                  <Button type="link" style={{ paddingInline: 0 }} onClick={() => setSelectedMemberId(record.id)}>
+                    {value ?? userName(record.userId)}
+                  </Button>
+                ),
               },
               {
                 title: translate('角色', 'Role'),
@@ -124,6 +136,37 @@ export default function UsersAndMembersPage() {
           />
         </Card>
       )}
+      <Drawer
+        title={remoteMember?.name ?? (selectedMember ? userName(selectedMember.userId) : translate('成员详情', 'Member details'))}
+        open={Boolean(selectedMember)}
+        onClose={() => setSelectedMemberId(undefined)}
+        width="min(960px, 100vw)"
+      >
+        {selectedMember && (
+          <Space direction="vertical" size={20} style={{ width: '100%' }}>
+            <Descriptions bordered column={1}>
+              <Descriptions.Item label={translate('角色', 'Role')}>{memberRoleLabel(selectedMember.role)}</Descriptions.Item>
+              {remoteMember?.relationship && (
+                <Descriptions.Item label={translate('关系', 'Relationship')}>{remoteMember.relationship}</Descriptions.Item>
+              )}
+              <Descriptions.Item label={translate('邀请状态', 'Invitation')}>{invitationLabel(selectedMember.invitationState)}</Descriptions.Item>
+              <Descriptions.Item label={translate('加入时间', 'Joined')}>{dayjs(selectedMember.joinedAt).format('YYYY-MM-DD')}</Descriptions.Item>
+            </Descriptions>
+            {canReadHealth && currentUser && session?.token && groupId && remoteMember && (
+              <FamilyDeviceTrends
+                key={`${groupId}:${remoteMember.id}`}
+                groupId={groupId}
+                token={session.token}
+                userId={currentUser.id}
+                members={[remoteMember]}
+              />
+            )}
+            {remoteMember && !canReadHealth && (
+              <Alert type="info" showIcon message={translate('该成员尚未共享健康数据', 'This member has not shared health data')} />
+            )}
+          </Space>
+        )}
+      </Drawer>
     </Space>
   );
 }

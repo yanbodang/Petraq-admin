@@ -141,6 +141,12 @@ export interface WellbeingMetric {
 export interface GroupWellbeing {
   updatedAt: string | null;
   metrics: Record<string, WellbeingMetric | undefined>;
+  rawHeart?: {
+    readings: Array<{ time: string; heartRate: number | null; hrv: number | null; timeSource: 'device_aligned' | 'phone_received' }>;
+    from: string;
+    to: string;
+    truncated: boolean;
+  };
 }
 
 function apiUrl(path: string) {
@@ -220,7 +226,7 @@ export const groupSyncService = {
     const response = await fetch(apiUrl(`api/mobile/snapshot?groupId=${encodeURIComponent(groupId)}`), { headers: { Authorization: `Bearer ${token}` }, signal });
     const payload = await response.json() as GroupSnapshot & { error?: string };
     if (!response.ok) throw new Error(payload.error || '读取 Group 详情失败');
-    return { members: payload.members ?? [], pets: payload.pets ?? [] };
+    return { group: payload.group, members: payload.members ?? [], pets: payload.pets ?? [] };
   },
 
   getGroupDevices(groupId: string, token: string, signal?: AbortSignal) {
