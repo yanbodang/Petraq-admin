@@ -1,34 +1,35 @@
 import { CloudSyncOutlined, CrownOutlined, HeartOutlined, UserOutlined } from '@ant-design/icons';
-import { Avatar, Button, Card, Col, message, Row, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Avatar, Button, Card, Col, message, Popconfirm, Row, Space, Table, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { useLocale } from '../i18n';
 import { Family, FamilyMember, getScopedData, userName } from '../services/petraqAdminData';
-import { GroupSnapshot, groupSyncService } from '../services/groupSyncService';
+import { useRemoteGroupData } from '../hooks/useRemoteGroupData';
+import { groupSyncService } from '../services/groupSyncService';
+import { useLabels } from '../utils/labels';
 
 export default function FamiliesPage() {
   const { currentUser, session } = useAuth();
   const { translate } = useLocale();
   const role = currentUser?.role ?? 'family_admin';
   const data = getScopedData(role, currentUser?.familyId);
-  const [remoteFamilies, setRemoteFamilies] = useState<Family[]>([]);
-  const [remoteSnapshot, setRemoteSnapshot] = useState<GroupSnapshot | null>(null);
+  const labels = useLabels();
+  const remote = useRemoteGroupData();
+  const remoteSnapshot = remote.snapshot;
+  const visibleFamilies = remote.families.length ? remote.families : data.families;
 
-  useEffect(() => {
-    if (!session?.token) return;
-    groupSyncService.listGroups(session.token).then(setRemoteFamilies).catch((error) => {
-      message.error(error instanceof Error ? error.message : translate('读取 Group 失败', 'Failed to load groups'));
-    });
-  }, [session?.token, translate]);
-
-  const visibleFamilies = remoteFamilies.length ? remoteFamilies : data.families;
-
-  useEffect(() => {
-    const groupId = currentUser?.familyId ?? remoteFamilies[0]?.id;
-    if (!session?.token || !groupId) return;
-    groupSyncService.getGroupSnapshot(groupId, session.token).then(setRemoteSnapshot).catch(() => setRemoteSnapshot(null));
-  }, [currentUser?.familyId, remoteFamilies, session?.token]);
+  const removeMember = async (memberId: string) => {
+    if (!session?.token || !remote.groupId) return;
+    try {
+      await groupSyncService.removeMember(remote.groupId, memberId, session.token);
+      message.success(translate('成员已移除', 'Member removed'));
+      await remote.reload();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : translate('移除成员失败', 'Failed to remove member'));
+    }
+  };
 
   if (role === 'super_admin') {
     return (
@@ -57,7 +58,7 @@ export default function FamiliesPage() {
     );
   }
 
-  const family = visibleFamilies.find((item) => item.id === currentUser?.familyId) ?? visibleFamilies[0];
+  const family = remote.family ?? visibleFamilies[0];
   const orderedMembers = [...data.members].sort((a, b) => roleRank(a.role) - roleRank(b.role));
 
   return (
@@ -68,23 +69,58 @@ export default function FamiliesPage() {
           <Typography.Text type="secondary">{translate('查看每位家庭成员、家庭关系及其名下宠物。', 'See every family member, their relationship and the pets they care for.')}</Typography.Text>
         </div>
         <Space size={8} wrap>
-          <Tag color="green">{family?.memberCount ?? data.members.length} {translate('位成员', 'members')}</Tag>
-          <Tag>{family?.petCount ?? data.pets.length} {translate('只宠物', 'pets')}</Tag>
+          <Tag color="green">{remoteSnapshot?.members.length ?? family?.memberCount ?? data.members.length} {translate('位成员', 'members')}</Tag>
+          <Tag>{remoteSnapshot?.pets.length ?? family?.petCount ?? data.pets.length} {translate('只宠物', 'pets')}</Tag>
           {family && groupSyncService.isEnabled && <SyncTestDataButton groupId={family.id} token={session?.token} />}
         </Space>
       </div>
 
+      {remote.error && <Alert type="error" showIcon message={translate('家庭数据读取失败', 'Failed to load family data')} description={remote.error} />}
+
       <Row gutter={[16, 16]}>
         {remoteSnapshot?.members.map((member) => (
           <Col xs={24} md={12} xl={8} key={member.id}>
-            <Card className="member-card" extra={member.role !== 'owner' ? <Button danger size="small" onClick={async () => { if (!session?.token || !family) return; await groupSyncService.removeMember(family.id, member.id, session.token); setRemoteSnapshot(await groupSyncService.getGroupSnapshot(family.id, session.token)); message.success(translate('成员已移除', 'Member removed')); }}>{translate('移除', 'Remove')}</Button> : null}>
-              <div className="member-card__header"><Avatar size={44} icon={<UserOutlined />} className="member-avatar" /><div><Typography.Title level={4}>{member.name}</Typography.Title><Typography.Text type="secondary">{member.relationship} · {member.role}</Typography.Text></div></div>
-              <div className="member-health-row"><HeartOutlined /><span>{translate('人的健康数据', 'Human health')}</span><Tag color={member.share_human_health ? 'green' : 'default'}>{member.share_human_health ? translate('已共享', 'Shared') : translate('未共享', 'Not shared')}</Tag></div>
-              <div className="pet-list"><Typography.Text strong>{translate('名下宠物', 'Pets')}</Typography.Text>{remoteSnapshot.pets.filter((pet) => pet.owner_user_id === member.user_id).map((pet) => <div className="pet-list__item" key={pet.id}><div><strong>{pet.name}</strong><Typography.Text type="secondary"> · {pet.species}</Typography.Text></div><Tag color={pet.shared_with_group ? 'green' : 'default'}>{pet.shared_with_group ? translate('已共享', 'Shared') : translate('未共享', 'Not shared')}</Tag></div>)}</div>
+            <Card
+              className="member-card"
+              extra={remoteSnapshot.canManageFamily && member.role !== 'owner' && member.user_id !== currentUser?.id ? (
+                <Popconfirm
+                  title={translate(`把 ${member.name} 移出家庭？`, `Remove ${member.name} from the family?`)}
+                  description={translate('对方将无法再查看这个家庭的数据，需要重新邀请才能加入。', 'They lose access to this family and must be invited again to rejoin.')}
+                  okText={translate('移除', 'Remove')}
+                  okButtonProps={{ danger: true }}
+                  cancelText={translate('取消', 'Cancel')}
+                  onConfirm={() => removeMember(member.id)}
+                >
+                  <Button danger size="small">{translate('移除', 'Remove')}</Button>
+                </Popconfirm>
+              ) : null}
+            >
+              <div className="member-card__header">
+                <Avatar size={44} icon={<UserOutlined />} className="member-avatar" />
+                <div>
+                  <Typography.Title level={4}><Link to={`/subjects/member/${member.id}`}>{member.name}</Link></Typography.Title>
+                  <Typography.Text type="secondary">{[member.relationship, labels.role(member.role)].filter(Boolean).join(' · ')}</Typography.Text>
+                </div>
+              </div>
+              <div className="member-health-row">
+                <HeartOutlined />
+                <span>{translate('人的健康数据', 'Human health')}</span>
+                <Tag color={member.share_human_health ? 'green' : 'default'}>{member.share_human_health ? translate('已共享', 'Shared') : translate('未共享', 'Not shared')}</Tag>
+              </div>
+              <div className="pet-list">
+                <Typography.Text strong>{translate('名下宠物', 'Pets')}</Typography.Text>
+                {remoteSnapshot.pets.filter((pet) => pet.owner_user_id === member.user_id).map((pet) => (
+                  <div className="pet-list__item" key={pet.id}>
+                    <div><Link to={`/subjects/pet/${pet.id}`}><strong>{pet.name}</strong></Link><Typography.Text type="secondary"> · {labels.species(pet.species)}</Typography.Text></div>
+                    <Tag color={pet.shared_with_group ? 'green' : 'default'}>{pet.shared_with_group ? translate('已共享', 'Shared') : translate('未共享', 'Not shared')}</Tag>
+                  </div>
+                ))}
+                {!remoteSnapshot.pets.some((pet) => pet.owner_user_id === member.user_id) && <Typography.Text type="secondary">{translate('暂无宠物', 'No pets')}</Typography.Text>}
+              </div>
             </Card>
           </Col>
         ))}
-        {!remoteSnapshot && orderedMembers.map((member) => (
+        {!remoteSnapshot && !remote.loading && orderedMembers.map((member) => (
           <Col xs={24} md={12} xl={8} key={member.id}>
             <MemberCard member={member} />
           </Col>

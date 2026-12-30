@@ -1,33 +1,16 @@
 import { Alert, Button, Card, Col, DatePicker, Descriptions, Drawer, Empty, Row, Select, Space, Spin, Table, Tabs, Tag, Typography } from 'antd';
 import dayjs, { Dayjs } from 'dayjs';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import MetricChart from '../components/MetricChart';
 import { useAuth } from '../auth/AuthContext';
+import { useActiveGroup } from '../hooks/useActiveGroup';
+import { useRead } from '../hooks/useRead';
 import { useLocale } from '../i18n';
 import { DeviceDiagnostic, DeviceHistoryPage, DevicePacket, GroupDevice, GroupSnapshot, groupSyncService } from '../services/groupSyncService';
 
 type Tab = 'trends' | 'diagnostics' | 'raw';
 type Scope = { groupId: string; token: string };
 type Range = { from: string; to: string; days: number; offset: number };
-
-function useRead<T>(load: (signal: AbortSignal) => Promise<T>): { data?: T; error?: string; loading: boolean } {
-  const [state, setState] = useState<{ load: typeof load; data?: T; error?: string }>();
-
-  useEffect(() => {
-    const controller = new AbortController();
-    load(controller.signal).then(
-      (data) => { if (!controller.signal.aborted) setState({ load, data }); },
-      (error: unknown) => {
-        if (!controller.signal.aborted) {
-          setState({ load, error: error instanceof Error ? error.message : 'service_unavailable' });
-        }
-      },
-    );
-    return () => controller.abort();
-  }, [load]);
-
-  return state?.load === load ? { ...state, loading: false } : { loading: true };
-}
 
 function ReadError({ error }: { error?: string }) {
   const { translate } = useLocale();
@@ -57,10 +40,11 @@ function MetricTrends({ groupId, token, range, subject, deviceId }: Scope & {
 
   if (loading) return <Spin />;
   if (error) return <ReadError error={error} />;
+  const period: [number, number] | undefined = data && [Date.parse(data.start), Date.parse(data.end)];
   return (
     <Row gutter={[16, 16]}>
-      <Col xs={24} xl={12}><MetricChart title={translate('心率', 'Heart rate')} metric={data?.metrics.heart_rate} days={days} /></Col>
-      <Col xs={24} xl={12}><MetricChart title={translate('睡眠时长', 'Sleep duration')} metric={data?.metrics.sleep_minutes} days={days} /></Col>
+      <Col xs={24} xl={12}><MetricChart title={translate('心率', 'Heart rate')} metric={data?.metrics.heart_rate} days={days} range={period} /></Col>
+      <Col xs={24} xl={12}><MetricChart title={translate('睡眠时长', 'Sleep duration')} metric={data?.metrics.sleep_minutes} days={days} range={period} /></Col>
     </Row>
   );
 }
@@ -504,29 +488,17 @@ function GroupDeviceData({ groupId, token, userId }: Scope & { userId?: string }
 export default function DeviceDataPage() {
   const { currentUser, session } = useAuth();
   const { translate } = useLocale();
-  const [selectedGroup, setSelectedGroup] = useState<string>();
+  const { groupId, loading, error } = useActiveGroup();
   const token = session?.token;
-  const load = useCallback((signal: AbortSignal) =>
-    token ? groupSyncService.listGroups(token, signal) : Promise.resolve([]),
-  [token]);
-  const { data: groups, error, loading } = useRead(load);
-  const activeGroup = groups?.find((group) => group.id === (selectedGroup ?? currentUser?.familyId)) ?? groups?.[0];
   return (
     <Space direction="vertical" style={{ width: '100%' }} size={16}>
       <div className="page-heading">
         <Typography.Title level={2}>{translate('设备数据与诊断', 'Device data and diagnostics')}</Typography.Title>
-        {activeGroup && <Select
-          aria-label={translate('家庭', 'Family')}
-          value={activeGroup.id}
-          onChange={setSelectedGroup}
-          options={groups?.map((group) => ({ value: group.id, label: group.name }))}
-          style={{ minWidth: 175 }}
-        />}
       </div>
-      <ReadError error={error} />
+      <ReadError error={error ?? undefined} />
       {loading && <Spin />}
-      {activeGroup && token
-        ? <GroupDeviceData key={activeGroup.id} groupId={activeGroup.id} token={token} userId={currentUser?.id} />
+      {groupId && token
+        ? <GroupDeviceData key={groupId} groupId={groupId} token={token} userId={currentUser?.id} />
         : !loading && !error && <Empty description={translate('暂无可查看的家庭', 'No accessible family')} />}
     </Space>
   );

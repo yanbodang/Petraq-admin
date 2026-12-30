@@ -1,11 +1,12 @@
-import { Alert, Button, Card, Descriptions, Drawer, Space, Spin, Table, Tag, Typography } from 'antd';
+import { Alert, Card, Input, Space, Spin, Table, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import FamilyDeviceTrends from '../components/FamilyDeviceTrends';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { useLocale } from '../i18n';
 import { useRemoteGroupData } from '../hooks/useRemoteGroupData';
-import { familyName, getScopedData, userName } from '../services/petraqAdminData';
+import { familyName, getScopedData } from '../services/petraqAdminData';
+import { ASSESSMENT_COLORS, isStale, useLabels } from '../utils/labels';
 
 const statusColor = {
   active: 'green',
@@ -14,23 +15,24 @@ const statusColor = {
 };
 
 export default function UsersAndMembersPage() {
-  const { currentUser, session } = useAuth();
+  const { currentUser } = useAuth();
   const { translate } = useLocale();
   const role = currentUser?.role ?? 'family_admin';
   const data = getScopedData(role, currentUser?.familyId);
   const remote = useRemoteGroupData();
-  const [selectedMemberId, setSelectedMemberId] = useState<string>();
-  const memberRows = remote.snapshot?.members.map((member) => ({
-    ...member,
-    userId: member.user_id,
-    invitationState: 'accepted' as const,
-    joinedAt: member.joined_at,
-  })) ?? data.members;
-  const selectedMember = memberRows.find((member) => member.id === selectedMemberId);
-  const remoteMember = remote.snapshot?.members.find((member) => member.id === selectedMemberId);
-  const groupId = remote.snapshot?.group?.id ?? currentUser?.familyId;
-  const canReadHealth = remoteMember &&
-    (remoteMember.user_id === currentUser?.id || remoteMember.share_human_health);
+  const labels = useLabels();
+  const [search, setSearch] = useState('');
+  const snapshot = remote.snapshot;
+  const memberRows = (snapshot?.members ?? []).map((member) => {
+    const canRead = member.user_id === currentUser?.id || member.share_human_health;
+    const times = snapshot?.peopleHealth.filter((row) => row.user_id === member.user_id).map((row) => row.recorded_at).sort() ?? [];
+    return {
+      ...member,
+      canRead,
+      assessment: snapshot?.assessments.find((item) => item.subjectType === 'member' && item.subjectId === member.id),
+      updatedAt: times[times.length - 1],
+    };
+  }).filter((member) => member.name.toLowerCase().includes(search.trim().toLowerCase()));
 
   const userStatusLabel = (status: keyof typeof statusColor) => {
     const labels: Record<keyof typeof statusColor, string> = {
@@ -39,24 +41,6 @@ export default function UsersAndMembersPage() {
       disabled: translate('已停用', 'Disabled'),
     };
     return labels[status];
-  };
-
-  const memberRoleLabel = (memberRole: string) => {
-    const labels: Record<string, string> = {
-      owner: translate('所有者', 'Owner'),
-      admin: translate('管理员', 'Admin'),
-      member: translate('成员', 'Member'),
-      viewer: translate('只读', 'Viewer'),
-    };
-    return labels[memberRole] ?? memberRole;
-  };
-
-  const invitationLabel = (state: string) => {
-    const labels: Record<string, string> = {
-      accepted: translate('已接受', 'Accepted'),
-      pending: translate('待接受', 'Pending'),
-    };
-    return labels[state] ?? state;
   };
 
   return (
@@ -104,69 +88,59 @@ export default function UsersAndMembersPage() {
         </Card>
       ) : (
         <Card>
-          <Table<(typeof memberRows)[number]>
-            rowKey="id"
-            dataSource={memberRows}
-            columns={[
-              {
-                title: translate('成员', 'Member'),
-                dataIndex: 'name',
-                render: (value: string | undefined, record) => (
-                  <Button type="link" style={{ paddingInline: 0 }} onClick={() => setSelectedMemberId(record.id)}>
-                    {value ?? userName(record.userId)}
-                  </Button>
-                ),
-              },
-              {
-                title: translate('角色', 'Role'),
-                dataIndex: 'role',
-                render: (value: string) => <Tag color={value === 'owner' ? 'green' : 'blue'}>{memberRoleLabel(value)}</Tag>,
-              },
-              {
-                title: translate('邀请状态', 'Invitation'),
-                dataIndex: 'invitationState',
-                render: (value: string) => <Tag color={value === 'accepted' ? 'green' : 'gold'}>{invitationLabel(value)}</Tag>,
-              },
-              {
-                title: translate('加入时间', 'Joined'),
-                dataIndex: 'joinedAt',
-                render: (value: string) => dayjs(value).format('YYYY-MM-DD'),
-              },
-            ]}
-          />
+          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+            <Input.Search allowClear style={{ maxWidth: 280 }} value={search} onChange={(event) => setSearch(event.target.value)}
+              placeholder={translate('按姓名搜索', 'Search by name')} aria-label={translate('按姓名搜索', 'Search by name')} />
+            <Table<(typeof memberRows)[number]>
+              rowKey="id"
+              loading={remote.loading}
+              dataSource={memberRows}
+              scroll={{ x: 820 }}
+              columns={[
+                {
+                  title: translate('成员', 'Member'),
+                  dataIndex: 'name',
+                  sorter: (a, b) => a.name.localeCompare(b.name),
+                  render: (value: string, record) => <Link to={`/subjects/member/${record.id}`}>{value}</Link>,
+                },
+                { title: translate('关系', 'Relationship'), dataIndex: 'relationship', render: (value: string) => value || '—' },
+                {
+                  title: translate('角色', 'Role'),
+                  dataIndex: 'role',
+                  filters: ['owner', 'admin', 'member', 'viewer'].map((value) => ({ text: labels.role(value), value })),
+                  onFilter: (value, record) => record.role === value,
+                  render: (value: string) => <Tag color={value === 'owner' ? 'green' : 'blue'}>{labels.role(value)}</Tag>,
+                },
+                {
+                  title: translate('健康数据', 'Health data'),
+                  dataIndex: 'share_human_health',
+                  render: (value: boolean) => <Tag color={value ? 'green' : 'default'}>{value ? translate('已共享', 'Shared') : translate('未共享', 'Not shared')}</Tag>,
+                },
+                {
+                  title: translate('健康评分', 'Health score'),
+                  key: 'score',
+                  sorter: (a, b) => (a.assessment?.score ?? -1) - (b.assessment?.score ?? -1),
+                  render: (_, record) => (record.assessment?.score == null ? '—'
+                    : <Tag color={ASSESSMENT_COLORS[record.assessment.status] ?? 'default'}>{record.assessment.score} · {labels.assessment(record.assessment.status)}</Tag>),
+                },
+                {
+                  title: translate('最近更新', 'Last update'),
+                  key: 'updatedAt',
+                  render: (_, record) => (!record.canRead || !record.updatedAt ? '—' : (
+                    <Space size={6} wrap>{labels.ago(record.updatedAt)}{isStale(record.updatedAt) && <Tag color="gold">{translate('数据较旧', 'Out of date')}</Tag>}</Space>
+                  )),
+                },
+                {
+                  title: translate('加入时间', 'Joined'),
+                  dataIndex: 'joined_at',
+                  sorter: (a, b) => a.joined_at.localeCompare(b.joined_at),
+                  render: (value: string) => dayjs(value).format('YYYY-MM-DD'),
+                },
+              ]}
+            />
+          </Space>
         </Card>
       )}
-      <Drawer
-        title={remoteMember?.name ?? (selectedMember ? userName(selectedMember.userId) : translate('成员详情', 'Member details'))}
-        open={Boolean(selectedMember)}
-        onClose={() => setSelectedMemberId(undefined)}
-        width="min(960px, 100vw)"
-      >
-        {selectedMember && (
-          <Space direction="vertical" size={20} style={{ width: '100%' }}>
-            <Descriptions bordered column={1}>
-              <Descriptions.Item label={translate('角色', 'Role')}>{memberRoleLabel(selectedMember.role)}</Descriptions.Item>
-              {remoteMember?.relationship && (
-                <Descriptions.Item label={translate('关系', 'Relationship')}>{remoteMember.relationship}</Descriptions.Item>
-              )}
-              <Descriptions.Item label={translate('邀请状态', 'Invitation')}>{invitationLabel(selectedMember.invitationState)}</Descriptions.Item>
-              <Descriptions.Item label={translate('加入时间', 'Joined')}>{dayjs(selectedMember.joinedAt).format('YYYY-MM-DD')}</Descriptions.Item>
-            </Descriptions>
-            {canReadHealth && currentUser && session?.token && groupId && remoteMember && (
-              <FamilyDeviceTrends
-                key={`${groupId}:${remoteMember.id}`}
-                groupId={groupId}
-                token={session.token}
-                userId={currentUser.id}
-                members={[remoteMember]}
-              />
-            )}
-            {remoteMember && !canReadHealth && (
-              <Alert type="info" showIcon message={translate('该成员尚未共享健康数据', 'This member has not shared health data')} />
-            )}
-          </Space>
-        )}
-      </Drawer>
     </Space>
   );
 }

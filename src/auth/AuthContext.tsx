@@ -1,5 +1,6 @@
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { AdminAuthSession, AdminAuthUser, adminAuthService } from '../services/adminAuth';
+import { SESSION_EXPIRED_EVENT } from '../services/groupSyncService';
 
 type AuthContextValue = {
   currentUser: AdminAuthUser | null;
@@ -25,6 +26,16 @@ const AuthContext = createContext<AuthContextValue>({
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<AdminAuthSession | null>(() => adminAuthService.getSession());
+
+  // The backend rejected the stored token: drop the session so the app returns to the sign-in page.
+  useEffect(() => {
+    const expire = () => {
+      adminAuthService.logout();
+      setSession(null);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, expire);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expire);
+  }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({

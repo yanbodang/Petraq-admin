@@ -17,7 +17,7 @@ export default function OperationsAuditPage() {
   const [runs, setRuns] = useState<SyncRun[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const family = remote.families[0];
+  const family = remote.family;
 
   useEffect(() => {
     if (!family?.id || !session?.token) return;
@@ -61,8 +61,8 @@ export default function OperationsAuditPage() {
       <Alert
         type="info"
         showIcon
-        message={translate('告警与通用审计尚未接入', 'Alerts and general audit are not available yet')}
-        description={translate('当前后端没有告警或通用操作日志表，因此本页不再展示浏览器内的模拟记录。', 'The backend has no alert or general audit-log store, so browser-only mock records are no longer displayed.')}
+        message={translate('通用操作审计尚未接入', 'General audit is not available yet')}
+        description={translate('后端目前只记录数据同步；健康告警请在系统概览或成员、宠物的健康详情里查看。', 'The backend records data syncs only. Health alerts are on the dashboard and on each member or pet page.')}
       />
     </Space>
   );

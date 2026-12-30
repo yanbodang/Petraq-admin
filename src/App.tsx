@@ -13,7 +13,9 @@ import DeviceDataPage from './pages/DeviceDataPage';
 import InvitationsPage from './pages/InvitationsPage';
 import LoginPage from './pages/LoginPage';
 import AppSsoPage from './pages/AppSsoPage';
+import SubjectHealthPage from './pages/SubjectHealthPage';
 import { useAuth } from './auth/AuthContext';
+import { ActiveGroupProvider } from './hooks/useActiveGroup';
 
 function ProtectedLayout() {
   const location = useLocation();
@@ -23,7 +25,7 @@ function ProtectedLayout() {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
-  return <MainLayout />;
+  return <ActiveGroupProvider><MainLayout /></ActiveGroupProvider>;
 }
 
 function PublicOnlyRoute({ children }: { children: JSX.Element }) {
@@ -65,6 +67,7 @@ function App() {
           <Route path="users" element={<UsersAndMembersPage />} />
           <Route path="pets-devices" element={<PetsDevicesPage />} />
           <Route path="health" element={<HealthDataPage />} />
+          <Route path="subjects/:type/:id" element={<SubjectHealthPage />} />
           <Route path="device-data" element={<DeviceDataPage />} />
           <Route path="invitations" element={<InvitationsPage />} />
           <Route path="medical" element={<PetMedicalPage />} />

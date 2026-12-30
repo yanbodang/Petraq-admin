@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
-import { Family } from '../services/petraqAdminData';
 import {
   GroupHealthData,
   GroupSnapshot,
   groupSyncService,
 } from '../services/groupSyncService';
+import { useActiveGroup } from './useActiveGroup';
 
 export function useRemoteGroupData({ includeHealth = false } = {}) {
-  const { currentUser, session } = useAuth();
-  const [families, setFamilies] = useState<Family[]>([]);
+  const { session } = useAuth();
+  const active = useActiveGroup();
+  const { groupId } = active;
   const [snapshot, setSnapshot] = useState<GroupSnapshot | null>(null);
   const [health, setHealth] = useState<GroupHealthData>({ pets: [], people: [] });
   const [loading, setLoading] = useState(true);
@@ -21,21 +22,19 @@ export function useRemoteGroupData({ includeHealth = false } = {}) {
       setError('登录会话已失效，请重新登录。');
       return;
     }
+    if (!groupId) {
+      setSnapshot(null);
+      setHealth({ pets: [], people: [] });
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      const nextFamilies = await groupSyncService.listGroups(session.token);
-      const groupId = currentUser?.familyId ?? nextFamilies[0]?.id;
-      setFamilies(nextFamilies);
-      if (!groupId) {
-        setSnapshot(null);
-        setHealth({ pets: [], people: [] });
-        return;
-      }
       const [nextSnapshot, nextHealth] = await Promise.all([
         groupSyncService.getGroupSnapshot(groupId, session.token),
         includeHealth
-          ? groupSyncService.getGroupHealth(groupId, session.token, 500)
+          ? groupSyncService.getGroupHealth(groupId, session.token)
           : Promise.resolve({ pets: [], people: [] }),
       ]);
       setSnapshot(nextSnapshot);
@@ -45,11 +44,20 @@ export function useRemoteGroupData({ includeHealth = false } = {}) {
     } finally {
       setLoading(false);
     }
-  }, [currentUser?.familyId, includeHealth, session?.token]);
+  }, [groupId, includeHealth, session?.token]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  return { families, snapshot, health, loading, error, reload };
+  return {
+    families: active.groups,
+    family: active.group,
+    groupId,
+    snapshot: snapshot && (!snapshot.group || snapshot.group.id === groupId) ? snapshot : null,
+    health,
+    loading: loading || active.loading,
+    error: error ?? active.error,
+    reload,
+  };
 }

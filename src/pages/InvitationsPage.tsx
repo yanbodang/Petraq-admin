@@ -6,12 +6,14 @@ import { useAuth } from '../auth/AuthContext';
 import { useLocale } from '../i18n';
 import { GroupInvitation, groupSyncService } from '../services/groupSyncService';
 import { useRemoteGroupData } from '../hooks/useRemoteGroupData';
+import { useLabels } from '../utils/labels';
 
 export default function InvitationsPage() {
   const { currentUser, session } = useAuth();
   const { translate } = useLocale();
   const remote = useRemoteGroupData();
-  const family = remote.families[0];
+  const labels = useLabels();
+  const family = remote.family;
   const [invitations, setInvitations] = useState<GroupInvitation[]>([]);
   const [loading, setLoading] = useState(false);
   const active = useMemo(() => invitations.find((item) => item.status === 'pending'), [invitations]);
@@ -97,7 +99,7 @@ export default function InvitationsPage() {
               columns={[
                 { title: translate('邀请人', 'Invited by'), dataIndex: 'invited_by_name', render: (value: string) => value || currentUser?.name || '-' },
                 { title: translate('邀请码', 'Code'), dataIndex: 'token' },
-                { title: translate('状态', 'Status'), dataIndex: 'status', render: (value: string) => <Tag color={value === 'pending' ? 'green' : value === 'accepted' ? 'blue' : 'default'}>{value}</Tag> },
+                { title: translate('状态', 'Status'), dataIndex: 'status', render: (value: string) => <Tag color={value === 'pending' ? 'green' : value === 'accepted' ? 'blue' : 'default'}>{labels.invitation(value)}</Tag> },
                 { title: translate('创建时间', 'Created'), dataIndex: 'created_at', render: formatDate },
                 { title: translate('到期时间', 'Expires'), dataIndex: 'expires_at', render: formatDate },
                 { title: translate('操作', 'Action'), key: 'action', render: (_, record: GroupInvitation) => record.status === 'pending' ? <Popconfirm title={translate('撤销这个邀请？', 'Revoke this invitation?')} description={translate('该二维码将立即失效。', 'The QR code will stop working immediately.')} okText={translate('撤销', 'Revoke')} cancelText={translate('取消', 'Cancel')} onConfirm={() => revoke(record.id)}><Button danger type="text" icon={<StopOutlined />}>{translate('撤销', 'Revoke')}</Button></Popconfirm> : null },

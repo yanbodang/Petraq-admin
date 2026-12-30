@@ -1,78 +1,31 @@
 import { Alert, Card, Col, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { useAuth } from '../auth/AuthContext';
+import { Link } from 'react-router-dom';
+import { useRemoteGroupData } from '../hooks/useRemoteGroupData';
 import { useLocale } from '../i18n';
-import {
-  familyName,
-  getScopedData,
-  petName,
-  type PetMedicalRecordType,
-  type PetMedicalReportStatus,
-  type PetMedicalRiskLevel,
-} from '../services/petraqAdminData';
-import { localizeMockText } from '../services/textLocalization';
+import type { GroupMedicalRecord } from '../services/groupSyncService';
+import { useLabels } from '../utils/labels';
 
-const recordColor: Record<PetMedicalRecordType, string> = {
-  vaccination: 'green',
-  checkup: 'blue',
-  diagnosis: 'red',
-  medication: 'gold',
-  procedure: 'purple',
-  lab_result: 'cyan',
-};
-
-const reportColor: Record<PetMedicalReportStatus, string> = {
-  ready: 'green',
-  processing: 'blue',
-  needs_review: 'gold',
-};
-
-const riskColor: Record<PetMedicalRiskLevel, string> = {
-  normal: 'green',
-  watch: 'gold',
-  urgent: 'red',
+const RECORD_COLORS: Record<string, string> = {
+  vaccination: 'green', visit: 'blue', medication: 'gold', allergy: 'red', report: 'cyan', other: 'default',
 };
 
 export default function PetMedicalPage() {
-  const { currentUser } = useAuth();
   const { translate } = useLocale();
-  const data = getScopedData(currentUser?.role ?? 'family_admin', currentUser?.familyId);
-
-  const upcomingRecords = data.medicalRecords.filter((record) => {
-    if (!record.nextDueAt) return false;
-    const due = dayjs(record.nextDueAt);
-    return due.isAfter(dayjs().subtract(1, 'day')) && due.isBefore(dayjs().add(30, 'day'));
-  });
-  const reviewReports = data.medicalReports.filter((report) => report.status === 'needs_review');
-
-  const recordLabel = (type: PetMedicalRecordType) => {
-    const labels: Record<PetMedicalRecordType, string> = {
-      vaccination: translate('疫苗', 'Vaccine'),
-      checkup: translate('体检', 'Checkup'),
-      diagnosis: translate('诊断', 'Diagnosis'),
-      medication: translate('用药', 'Medication'),
-      procedure: translate('治疗', 'Procedure'),
-      lab_result: translate('化验', 'Lab result'),
-    };
-    return labels[type];
-  };
-
-  const reportStatusLabel = (status: PetMedicalReportStatus) => {
-    const labels: Record<PetMedicalReportStatus, string> = {
-      ready: translate('已生成', 'Ready'),
-      processing: translate('处理中', 'Processing'),
-      needs_review: translate('需复核', 'Needs review'),
-    };
-    return labels[status];
-  };
-
-  const riskLabel = (risk: PetMedicalRiskLevel) => {
-    const labels: Record<PetMedicalRiskLevel, string> = {
-      normal: translate('正常', 'Normal'),
-      watch: translate('关注', 'Watch'),
-      urgent: translate('紧急', 'Urgent'),
-    };
-    return labels[risk];
+  const labels = useLabels();
+  const remote = useRemoteGroupData();
+  const pets = remote.snapshot?.pets ?? [];
+  const records = (remote.snapshot?.medicalRecords ?? []).filter((record) => record.subject_type === 'pet');
+  const open = records.filter((record) => record.due_at && !record.completed_at);
+  const today = dayjs().startOf('day');
+  const overdue = open.filter((record) => dayjs(record.due_at).isBefore(today));
+  const upcoming = open.filter((record) => !dayjs(record.due_at).isBefore(today) && dayjs(record.due_at).isBefore(today.add(30, 'day')));
+  const dueTag = (record: GroupMedicalRecord) => {
+    if (!record.due_at) return '—';
+    const date = dayjs(record.due_at).format('YYYY-MM-DD');
+    if (record.completed_at) return <Space size={6}>{date}<Tag color="green">{translate('已完成', 'Done')}</Tag></Space>;
+    if (dayjs(record.due_at).isBefore(today)) return <Space size={6}>{date}<Tag color="red">{translate('已逾期', 'Overdue')}</Tag></Space>;
+    return date;
   };
 
   return (
@@ -80,138 +33,59 @@ export default function PetMedicalPage() {
       <div>
         <Typography.Title level={2}>{translate('宠物医疗', 'Pet Medical')}</Typography.Title>
         <Typography.Text type="secondary">
-          {translate(
-            '管理宠物医疗记录、兽医上传资料、后端生成的健康报告，以及即将到期的照护事项。',
-            'Manage pet medical records, vet uploads, backend-generated health reports, and upcoming care.'
-          )}
+          {translate('家庭成员在 App 里记录的宠物就诊、疫苗、用药等档案，以及即将到期的事项。', 'Visits, vaccinations, medication and other records family members keep in the app, with what is due next.')}
         </Typography.Text>
       </div>
 
+      {remote.error && <Alert type="error" showIcon message={translate('医疗档案读取失败', 'Failed to load medical records')} description={remote.error} />}
+
       <Row gutter={[16, 16]}>
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic title={translate('医疗记录', 'Medical records')} value={data.medicalRecords.length} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic title={translate('医疗报告', 'Medical reports')} value={data.medicalReports.length} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic title={translate('30 天内到期', 'Due in 30 days')} value={upcomingRecords.length} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic title={translate('需要复核', 'Needs review')} value={reviewReports.length} />
-          </Card>
-        </Col>
+        <Col xs={24} sm={8}><Card><Statistic title={translate('医疗档案', 'Medical records')} value={records.length} /></Card></Col>
+        <Col xs={24} sm={8}><Card><Statistic title={translate('30 天内到期', 'Due in 30 days')} value={upcoming.length} /></Card></Col>
+        <Col xs={24} sm={8}><Card><Statistic title={translate('已逾期', 'Overdue')} value={overdue.length} /></Card></Col>
       </Row>
 
-      <Alert
-        showIcon
-        type="info"
-        message={translate('医疗模块只针对宠物', 'Pet-only medical scope')}
-        description={translate(
-          '人的健康数据仍然只在授权后展示，不进入宠物医疗记录或宠物医疗报告。',
-          'Human health data remains consent-gated and is not part of pet medical records or reports.'
-        )}
-      />
-
-      <Card title={translate('医疗记录', 'Medical records')}>
-        <Table
+      <Card title={translate('医疗档案', 'Medical records')}>
+        <Table<GroupMedicalRecord>
           rowKey="id"
-          dataSource={data.medicalRecords}
+          loading={remote.loading}
+          dataSource={records}
+          scroll={{ x: 900 }}
+          locale={{ emptyText: translate('还没有可查看的宠物医疗档案。未共享的档案只有记录人自己能看到。', 'No pet medical records to show. Records that are not shared are visible to their author only.') }}
           columns={[
             {
-              title: translate('宠物', 'Pet'),
-              dataIndex: 'petId',
-              render: (value: string) => petName(value),
+              title: translate('宠物', 'Pet'), dataIndex: 'subject_id',
+              filters: pets.map((pet) => ({ text: pet.name, value: pet.id })),
+              onFilter: (value, record) => record.subject_id === value,
+              render: (value: string) => <Link to={`/subjects/pet/${value}`}>{pets.find((pet) => pet.id === value)?.name ?? value}</Link>,
             },
             {
-              title: translate('家庭', 'Family'),
-              dataIndex: 'familyId',
-              render: (value: string) => familyName(value),
+              title: translate('类型', 'Type'), dataIndex: 'type',
+              filters: Object.keys(RECORD_COLORS).map((value) => ({ text: labels.record(value), value })),
+              onFilter: (value, record) => record.type === value,
+              render: (value: string) => <Tag color={RECORD_COLORS[value] ?? 'default'}>{labels.record(value)}</Tag>,
             },
+            { title: translate('标题', 'Title'), dataIndex: 'title' },
+            { title: translate('机构', 'Clinic'), dataIndex: 'clinic', render: (value: string) => value || '—' },
+            { title: translate('兽医', 'Veterinarian'), dataIndex: 'clinician', render: (value: string) => value || '—' },
             {
-              title: translate('类型', 'Type'),
-              dataIndex: 'type',
-              render: (value: PetMedicalRecordType) => <Tag color={recordColor[value]}>{recordLabel(value)}</Tag>,
-            },
-            { title: translate('标题', 'Title'), dataIndex: 'title', render: (value: string) => localizeMockText(value, translate) },
-            { title: translate('机构', 'Clinic'), dataIndex: 'clinic' },
-            { title: translate('兽医', 'Veterinarian'), dataIndex: 'veterinarian' },
-            {
-              title: translate('日期', 'Date'),
-              dataIndex: 'occurredAt',
+              title: translate('日期', 'Date'), dataIndex: 'occurred_at',
+              sorter: (a, b) => a.occurred_at.localeCompare(b.occurred_at),
               render: (value: string) => dayjs(value).format('YYYY-MM-DD'),
             },
             {
-              title: translate('下次到期', 'Next due'),
-              dataIndex: 'nextDueAt',
-              render: (value?: string) => (value ? dayjs(value).format('YYYY-MM-DD') : '-'),
+              title: translate('下次到期', 'Next due'), dataIndex: 'due_at',
+              sorter: (a, b) => (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999'),
+              render: (_, record) => dueTag(record),
             },
             {
-              title: translate('可见范围', 'Visibility'),
-              dataIndex: 'visibility',
-              render: (value: string) => (
-                <Tag color={value === 'family' ? 'green' : 'default'}>
-                  {value === 'family' ? translate('家庭可见', 'Family') : translate('仅主人', 'Owner only')}
-                </Tag>
-              ),
+              title: translate('可见范围', 'Visibility'), dataIndex: 'shared',
+              render: (value: boolean) => <Tag color={value ? 'green' : 'default'}>{value ? translate('家庭可见', 'Family') : translate('仅记录人', 'Author only')}</Tag>,
             },
           ]}
           expandable={{
-            expandedRowRender: (record) => (
-              <Typography.Text type="secondary">{localizeMockText(record.summary, translate)}</Typography.Text>
-            ),
-          }}
-        />
-      </Card>
-
-      <Card title={translate('医疗报告', 'Medical reports')}>
-        <Table
-          rowKey="id"
-          dataSource={data.medicalReports}
-          columns={[
-            {
-              title: translate('宠物', 'Pet'),
-              dataIndex: 'petId',
-              render: (value: string) => petName(value),
-            },
-            {
-              title: translate('家庭', 'Family'),
-              dataIndex: 'familyId',
-              render: (value: string) => familyName(value),
-            },
-            { title: translate('标题', 'Title'), dataIndex: 'title', render: (value: string) => localizeMockText(value, translate) },
-            {
-              title: translate('风险', 'Risk'),
-              dataIndex: 'riskLevel',
-              render: (value: PetMedicalRiskLevel) => <Tag color={riskColor[value]}>{riskLabel(value)}</Tag>,
-            },
-            {
-              title: translate('状态', 'Status'),
-              dataIndex: 'status',
-              render: (value: PetMedicalReportStatus) => <Tag color={reportColor[value]}>{reportStatusLabel(value)}</Tag>,
-            },
-            {
-              title: translate('来源', 'Source'),
-              dataIndex: 'source',
-              render: (value: string) => (value === 'backend_algorithm' ? translate('后端算法', 'Backend') : translate('兽医上传', 'Vet upload')),
-            },
-            {
-              title: translate('生成时间', 'Generated'),
-              dataIndex: 'generatedAt',
-              render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm'),
-            },
-          ]}
-          expandable={{
-            expandedRowRender: (record) => (
-              <Typography.Text type="secondary">{localizeMockText(record.summary, translate)}</Typography.Text>
-            ),
+            rowExpandable: (record) => Boolean(record.notes),
+            expandedRowRender: (record) => <Typography.Text type="secondary" style={{ whiteSpace: 'pre-wrap' }}>{record.notes}</Typography.Text>,
           }}
         />
       </Card>

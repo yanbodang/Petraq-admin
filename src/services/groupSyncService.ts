@@ -22,12 +22,63 @@ export interface GroupHealthData {
   people: GroupHealthRecord[];
 }
 
+export type SubjectType = 'member' | 'pet';
+
+/** The newest value of one metric for one member or pet. */
+export interface HealthReading {
+  metric_type: string;
+  value: number;
+  unit: string;
+  recorded_at: string;
+}
+
+export interface SubjectAssessment {
+  subjectId: string;
+  subjectType: SubjectType;
+  score: number | null;
+  status: string;
+  summary: string | null;
+  dimensions: Array<{ dimension: string; score?: number; status?: string; summary?: string }>;
+  updatedAt: string | null;
+}
+
+export interface GroupMedicalRecord {
+  id: string;
+  subject_type: SubjectType;
+  subject_id: string;
+  type: string;
+  title: string;
+  notes: string;
+  clinic: string;
+  clinician: string;
+  occurred_at: string;
+  due_at: string | null;
+  completed_at: string | null;
+  shared: boolean;
+}
+
 export interface GroupSnapshot {
   group?: { id: string; name: string };
   members: Array<{ id: string; user_id: string; name: string; role: string; relationship: string; share_human_health: boolean; share_pet_health: boolean; joined_at: string }>;
-  pets: Array<{ id: string; owner_user_id: string; name: string; species: string; shared_with_group: boolean }>;
-  petHealth?: Array<{ pet_id: string; metric_type: string; value: number; unit: string; recorded_at: string }>;
-  peopleHealth?: Array<{ user_id: string; metric_type: string; value: number; unit: string; recorded_at: string }>;
+  pets: Array<{ id: string; owner_user_id: string; name: string; species: string; breed?: string | null; shared_with_group: boolean }>;
+  /** Only readings the signed-in user is allowed to see. */
+  petHealth: Array<HealthReading & { pet_id: string }>;
+  peopleHealth: Array<HealthReading & { user_id: string }>;
+  medicalRecords: GroupMedicalRecord[];
+  devices: GroupDevice[];
+  assessments: SubjectAssessment[];
+  canManageFamily: boolean;
+}
+
+export interface HealthAlert {
+  id: string;
+  subjectType: SubjectType;
+  subjectId: string;
+  scenario: string;
+  severity: string;
+  title?: string;
+  body?: string;
+  observedAt: string;
 }
 
 export interface GroupInvitation {
@@ -60,6 +111,10 @@ export interface GroupDevice {
   subject_type: 'member' | 'pet';
   subject_id: string;
   removed_at: string | null;
+  model?: string | null;
+  battery_percent?: number | null;
+  last_seen_at?: string | null;
+  firmware_version?: string | null;
 }
 
 interface DeviceHistoryQuery {
@@ -135,18 +190,37 @@ export interface DeviceDiagnostic {
 export interface WellbeingMetric {
   unit: string;
   value: number | null;
+  /** The usual level over the preceding period, and how far this period is from it. */
+  baseline?: number | null;
+  delta?: number | null;
+  deltaUnit?: string;
   points: Array<{ time: string; value: number | null; count: number }>;
 }
 
 export interface GroupWellbeing {
+  /** The period the metrics cover. */
+  start: string;
+  end: string;
   updatedAt: string | null;
   metrics: Record<string, WellbeingMetric | undefined>;
+  /** Share of observed time per activity kind, where classifications do not overlap. */
+  distribution?: Array<{ kind: string; minutes: number; percent: number }>;
+  scoreTrend?: { points: Array<{ time: string; value: number }>; baseline: number | null };
   rawHeart?: {
     readings: Array<{ time: string; heartRate: number | null; hrv: number | null; timeSource: 'device_aligned' | 'phone_received' }>;
     from: string;
     to: string;
     truncated: boolean;
   };
+}
+
+export const SESSION_EXPIRED_EVENT = 'petraq:session-expired';
+
+// Every call in this file carries the session token, so a 401 means the session has ended.
+async function request(url: string, init?: RequestInit) {
+  const response = await fetch(url, init);
+  if (response.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  return response;
 }
 
 function apiUrl(path: string) {
@@ -163,7 +237,7 @@ async function readGroupData<T>(
   query?: URLSearchParams,
 ): Promise<T> {
   const suffix = query ? `?${query.toString()}` : '';
-  const response = await fetch(apiUrl(`api/groups/${encodeURIComponent(groupId)}/${path}${suffix}`), {
+  const response = await request(apiUrl(`api/groups/${encodeURIComponent(groupId)}/${path}${suffix}`), {
     headers: { Authorization: `Bearer ${token}` },
     cache: 'no-store',
     signal,
@@ -188,7 +262,7 @@ export const groupSyncService = {
   isEnabled: import.meta.env.MODE === 'development' || import.meta.env.VITE_ENABLE_QA_TEST_SYNC === 'true',
 
   async syncTestData(groupId: string, token: string): Promise<TestDataSyncResult> {
-    const response = await fetch(apiUrl(`api/groups/${encodeURIComponent(groupId)}/test-data-sync`), {
+    const response = await request(apiUrl(`api/groups/${encodeURIComponent(groupId)}/test-data-sync`), {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -198,14 +272,14 @@ export const groupSyncService = {
   },
 
   async listGroups(token: string, signal?: AbortSignal) {
-    const response = await fetch(apiUrl('api/groups'), { headers: { Authorization: `Bearer ${token}` }, signal });
+    const response = await request(apiUrl('api/groups'), { headers: { Authorization: `Bearer ${token}` }, signal });
     const payload = await response.json() as { items?: import('./petraqAdminData').Family[]; error?: string };
     if (!response.ok) throw new Error(payload.error || '读取 Group 失败');
     return payload.items ?? [];
   },
 
   async getGroupHealth(groupId: string, token: string, limit = 5000): Promise<GroupHealthData> {
-    const response = await fetch(apiUrl(`api/groups/${encodeURIComponent(groupId)}/health?limit=${limit}`), {
+    const response = await request(apiUrl(`api/groups/${encodeURIComponent(groupId)}/health?limit=${limit}`), {
       headers: { Authorization: `Bearer ${token}` },
     });
     const payload = await response.json() as GroupHealthData & { error?: string };
@@ -214,7 +288,7 @@ export const groupSyncService = {
   },
 
   async listSyncRuns(groupId: string, token: string): Promise<SyncRun[]> {
-    const response = await fetch(apiUrl(`api/groups/${encodeURIComponent(groupId)}/sync-runs`), {
+    const response = await request(apiUrl(`api/groups/${encodeURIComponent(groupId)}/sync-runs`), {
       headers: { Authorization: `Bearer ${token}` },
     });
     const payload = await response.json() as { items?: SyncRun[]; error?: string };
@@ -223,10 +297,20 @@ export const groupSyncService = {
   },
 
   async getGroupSnapshot(groupId: string, token: string, signal?: AbortSignal): Promise<GroupSnapshot> {
-    const response = await fetch(apiUrl(`api/mobile/snapshot?groupId=${encodeURIComponent(groupId)}`), { headers: { Authorization: `Bearer ${token}` }, signal });
-    const payload = await response.json() as GroupSnapshot & { error?: string };
+    const response = await request(apiUrl(`api/mobile/snapshot?groupId=${encodeURIComponent(groupId)}`), { headers: { Authorization: `Bearer ${token}` }, signal });
+    const payload = await response.json() as Partial<GroupSnapshot> & { error?: string; home?: { assessments?: SubjectAssessment[] } };
     if (!response.ok) throw new Error(payload.error || '读取 Group 详情失败');
-    return { group: payload.group, members: payload.members ?? [], pets: payload.pets ?? [] };
+    return {
+      group: payload.group,
+      members: payload.members ?? [],
+      pets: payload.pets ?? [],
+      petHealth: payload.petHealth ?? [],
+      peopleHealth: payload.peopleHealth ?? [],
+      medicalRecords: payload.medicalRecords ?? [],
+      devices: payload.devices ?? [],
+      assessments: payload.home?.assessments ?? [],
+      canManageFamily: payload.canManageFamily ?? false,
+    };
   },
 
   getGroupDevices(groupId: string, token: string, signal?: AbortSignal) {
@@ -237,6 +321,12 @@ export const groupSyncService = {
 
   getWellbeing(groupId: string, token: string, query: URLSearchParams, signal?: AbortSignal) {
     return readGroupData<GroupWellbeing>(groupId, 'wellbeing', token, signal, query);
+  },
+
+  listAlerts(groupId: string, token: string, subject: { type: SubjectType; id: string }, signal?: AbortSignal) {
+    return readGroupData<{ items: HealthAlert[] }>(
+      groupId, 'alerts', token, signal, new URLSearchParams({ subjectType: subject.type, subjectId: subject.id }),
+    );
   },
 
   listDevicePackets(groupId: string, deviceId: string, token: string, query: DeviceHistoryQuery, signal?: AbortSignal) {
@@ -258,7 +348,7 @@ export const groupSyncService = {
   },
 
   async listInvitations(groupId: string, token: string): Promise<GroupInvitation[]> {
-    const response = await fetch(apiUrl(`api/groups/${encodeURIComponent(groupId)}/invitations`), {
+    const response = await request(apiUrl(`api/groups/${encodeURIComponent(groupId)}/invitations`), {
       headers: { Authorization: `Bearer ${token}` },
     });
     const payload = await response.json() as { items?: GroupInvitation[]; error?: string };
@@ -267,7 +357,7 @@ export const groupSyncService = {
   },
 
   async createInvitation(groupId: string, token: string): Promise<GroupInvitation> {
-    const response = await fetch(apiUrl(`api/groups/${encodeURIComponent(groupId)}/invitations`), {
+    const response = await request(apiUrl(`api/groups/${encodeURIComponent(groupId)}/invitations`), {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -277,7 +367,7 @@ export const groupSyncService = {
   },
 
   async revokeInvitation(groupId: string, invitationId: string, token: string) {
-    const response = await fetch(apiUrl(`api/groups/${encodeURIComponent(groupId)}/invitations/${encodeURIComponent(invitationId)}`), {
+    const response = await request(apiUrl(`api/groups/${encodeURIComponent(groupId)}/invitations/${encodeURIComponent(invitationId)}`), {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -286,7 +376,7 @@ export const groupSyncService = {
   },
 
   async removeMember(groupId: string, memberId: string, token: string) {
-    const response = await fetch(apiUrl(`api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberId)}`), { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    const response = await request(apiUrl(`api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberId)}`), { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
     const payload = await response.json() as { error?: string };
     if (!response.ok) throw new Error(payload.error || '移除成员失败');
   },

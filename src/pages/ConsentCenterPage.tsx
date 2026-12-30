@@ -13,7 +13,7 @@ const consentColor = {
 export default function ConsentCenterPage() {
   const { translate } = useLocale();
   const remote = useRemoteGroupData();
-  const family = remote.families[0];
+  const family = remote.family;
   const consentRows = (remote.snapshot?.members ?? []).flatMap((member) => ([
     {
       id: `${member.id}-human`, familyName: family?.name ?? remote.snapshot?.group?.name ?? '-', subject: member.name,

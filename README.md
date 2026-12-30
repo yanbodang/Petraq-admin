@@ -1,234 +1,143 @@
-# PetraQ SaaS 管理平台
+# PetraQ 家庭管理后台
 
-PetraQ 牲畜宠物健康监测系统的 SaaS 管理后台，用于管理用户、组织、数据同步等系统级功能。
+PetraQ 的网页管理后台。家庭成员用它查看家里每个人和每只宠物的健康状况、设备状态、医疗档案和家庭邀请。
 
-## 功能特性
+后台本身不保存数据，所有内容都从 PetraQ Backend（`petraq-backend`）读取，只显示已明确授权共享的健康数据。
 
-### 🏠 系统概览
-- 系统整体统计（用户数、动物数、组织数等）
-- 同步统计和成功率监控
-- 用户动物分布图表
-- 最近用户和同步记录
+功能的完整清单见 [FEATURES.md](FEATURES.md)。
 
-### 👥 用户管理
-- 用户的增删改查
-- 用户角色管理（管理员、普通用户、查看者）
-- 用户状态管理（活跃、禁用、待激活）
-- 用户所属组织管理
-- 查看用户下的动物数量
+## 页面
 
-### 🐾 用户动物管理
-- 按用户查看和管理动物
-- 为指定用户添加、编辑、删除动物
-- 查看动物的同步状态
-- 手动触发数据同步
+| 菜单 | 路径 | 内容 |
+| --- | --- | --- |
+| 系统概览 | `/dashboard` | 成员数、宠物数、需要留意的人数、在线设备数，全家健康一览和当前告警 |
+| 我的家庭 | `/families` | 每位成员的卡片、名下宠物、共享状态，移除成员 |
+| 家庭成员 | `/users` | 成员列表：角色、共享状态、健康评分、最近更新 |
+| 宠物与设备 | `/pets-devices` | 宠物的评分和最新指标；设备的在线状态、电量、固件 |
+| 健康数据 | `/health` | 每人摘要卡片、可筛选的趋势图、明细表 |
+| 健康详情 | `/subjects/:type/:id` | 单个成员或宠物的评分、指标、告警、趋势、设备、医疗档案 |
+| 家庭邀请 | `/invitations` | 创建邀请二维码、复制链接、撤销 |
+| 宠物医疗 | `/medical` | 宠物医疗档案，到期和逾期统计 |
+| 授权与隐私 | `/consent` | 每位成员对人和宠物健康数据的授权记录 |
+| 操作记录 | `/operations` | 后端执行过的数据同步记录 |
+| 系统设置 | `/settings` | 当前角色、数据边界和数据处理说明（只读） |
+| 设备数据与诊断 | `/device-data` | 指标趋势、诊断记录、设备原始数据包 |
 
-### 🔄 数据同步管理
-- 查看所有同步记录
-- 按用户筛选同步记录
-- 手动触发同步任务
-- 同步类型选择（全量、增量、手动）
-- 同步方向选择（上传、下载）
-- 同步状态监控（成功、失败、进行中）
-- 同步统计和成功率
+健康详情页没有菜单项，从概览、成员、宠物、健康数据等页面点姓名或卡片进入。`:type` 是 `member` 或 `pet`。
 
-### 🏢 组织管理
-- 组织的增删改查
-- 组织状态管理
-- 查看组织下的用户和动物统计
-- 组织信息管理
+## 登录
 
-### ⚙️ 系统设置
-- 同步设置（自动同步、同步间隔、重试次数）
-- 通知设置（邮件、推送、预警）
-- 数据导入导出
-- 系统信息
+登录页（`/login`）有两种方式：
 
-## 技术栈
+- **App 扫码**：在 PetraQ App 的设置里扫描页面上的二维码，确认后页面自动登录。二维码两分钟内有效。
+- **邮箱和密码**：使用在 PetraQ App 注册的账号。
 
-- **React 18** - UI框架
-- **TypeScript** - 类型安全
-- **Ant Design 5** - UI组件库
-- **React Router 6** - 路由管理
-- **Recharts** - 图表库
-- **Vite** - 构建工具
-- **Day.js** - 日期处理
+另外，App 里的一键登录链接会打开 `/sso`，用一次性授权码换取会话。
 
-## 安装和运行
+会话保存在浏览器本地。后端返回 401（会话过期或失效）时，后台会自动退出并回到登录页，重新登录后回到原来的页面。
 
-### 前置要求
-- Node.js >= 16.0.0
-- npm 或 yarn
+## 本地运行
 
-### 安装依赖
+需要 Node.js 18 或更高版本，以及一个可访问的 PetraQ Backend。
 
 ```bash
-cd petraq-admin
 npm install
 ```
 
-### 开发模式运行
+在项目根目录新建 `.env.local`（已被 `.gitignore` 忽略），写入后端地址。后端本地默认监听 4020 端口：
+
+```
+VITE_PETRAQ_ADMIN_API_BASE_URL=http://localhost:4020
+```
 
 ```bash
 npm run dev
 ```
 
-应用将在 `http://localhost:3000` 启动
+开发服务器在 `http://localhost:3000` 启动。没有配置后端地址时，登录和所有数据请求都会报"PetraQ Backend 尚未配置"。
 
-### 构建生产版本
+### 环境变量
 
-```bash
-npm run build
-```
+| 变量 | 作用 |
+| --- | --- |
+| `VITE_PETRAQ_ADMIN_API_BASE_URL` | 后端地址，必填 |
+| `VITE_BASE_PATH` | 生产构建的部署子路径，默认 `/Petraq-admin/`；开发模式固定为 `/` |
+| `VITE_ENABLE_QA_TEST_SYNC` | 设为 `true` 时在生产构建里也显示"同步测试数据"按钮；开发模式下始终显示 |
 
-构建产物将输出到 `dist` 目录
+### 脚本
 
-### 预览生产构建
+| 命令 | 作用 |
+| --- | --- |
+| `npm run dev` | 启动开发服务器 |
+| `npm run build` | 类型检查并构建到 `dist`，同时复制一份 `404.html` 供 GitHub Pages 的前端路由使用 |
+| `npm run build:aliyun` | 用 `.env.aliyun` 的配置构建 |
+| `npm run preview` | 本地预览构建产物 |
+| `npm run lint` | ESLint 检查 |
 
-```bash
-npm run preview
-```
+## 技术栈
+
+- React 18、TypeScript、Vite 5
+- Ant Design 5
+- React Router 6
+- Recharts（图表）
+- Day.js（日期）
+- qrcode.react（登录和邀请二维码）
 
 ## 项目结构
 
 ```
 petraq-admin/
 ├── src/
-│   ├── components/          # 组件
-│   │   └── Layout/          # 布局组件
-│   ├── pages/              # 页面组件
-│   │   ├── Dashboard.tsx   # 系统概览
-│   │   ├── UserManagement.tsx  # 用户管理
-│   │   ├── UserAnimals.tsx     # 用户动物管理
-│   │   ├── DataSync.tsx        # 数据同步管理
-│   │   ├── Organizations.tsx   # 组织管理
-│   │   └── Settings.tsx       # 系统设置
-│   ├── services/           # 服务层
-│   │   └── dataManager.ts  # 数据管理服务
-│   ├── types/              # 类型定义
-│   │   └── index.ts
-│   ├── utils/              # 工具函数
-│   ├── App.tsx             # 主应用组件
-│   ├── main.tsx            # 入口文件
-│   └── index.css           # 全局样式
+│   ├── App.tsx                    # 路由
+│   ├── main.tsx                   # 入口
+│   ├── i18n.tsx                   # 中英文切换
+│   ├── index.css                  # 全局样式
+│   ├── auth/
+│   │   └── AuthContext.tsx        # 登录会话，会话过期时退出
+│   ├── components/
+│   │   ├── Layout/MainLayout.tsx  # 侧边菜单、顶部家庭切换和语言切换
+│   │   ├── MetricChart.tsx        # 单个指标的趋势图
+│   │   ├── FamilyDeviceTrends.tsx # 成员设备的原始读数趋势
+│   │   └── DeviceStatusTag.tsx    # 设备在线/离线标签
+│   ├── hooks/
+│   │   ├── useActiveGroup.tsx     # 当前选中的家庭
+│   │   ├── useRemoteGroupData.ts  # 当前家庭的快照和健康记录
+│   │   └── useRead.ts             # 通用的异步读取
+│   ├── pages/                     # 每个页面一个文件，见上表
+│   ├── services/
+│   │   ├── adminAuth.ts           # 登录、扫码登录、一键登录
+│   │   ├── groupSyncService.ts    # 后端接口和数据类型
+│   │   └── petraqAdminData.ts     # 页面共用的类型和小工具
+│   └── utils/
+│       ├── timeAxis.ts            # 时间轴刻度
+│       ├── labels.ts              # 指标、角色、状态等的显示名称和数值格式
+│       └── devices.ts             # 设备在线判断
 ├── index.html
 ├── package.json
 ├── tsconfig.json
 └── vite.config.ts
 ```
 
-## 核心功能说明
+## 数据与权限
 
-### 用户管理
-- 支持创建、编辑、删除用户
-- 用户角色：管理员、普通用户、查看者
-- 用户状态：活跃、禁用、待激活
-- 可以分配用户到组织
+- 顶部可以切换家庭（账号属于多个家庭时出现），所有页面跟随切换，选择会被记住。
+- 成员的健康数据只有本人或已开启共享时才可见；宠物的健康数据只有主人或已共享给家庭时才可见。未共享的成员和宠物仍会出现在列表里，但不显示数据。
+- 未共享的医疗档案只有记录人自己能看到。
+- 设备在最近五分钟内上报过即视为在线；指标超过 24 小时没有更新会标记为"数据较旧"。
 
-### 用户动物管理
-- 选择用户后查看该用户下的所有动物
-- 可以为用户添加、编辑、删除动物
-- 查看每个动物的最后同步时间
-- 支持手动触发数据同步
+## 部署
 
-### 数据同步
-- 支持全量同步、增量同步、手动同步
-- 支持上传（App → 服务器）和下载（服务器 → App）
-- 实时监控同步状态
-- 查看同步记录、耗时、错误信息
-- 同步统计和成功率分析
+- **GitHub Pages**：`.github/workflows/deploy.yml` 在推送到 `main` 或 `master` 时构建并发布。该工作流的构建步骤没有设置 `VITE_PETRAQ_ADMIN_API_BASE_URL`，需要另行提供后端地址。
+- **阿里云**：`npm run build:aliyun`。
 
-### 组织管理
-- 创建和管理组织/租户
-- 查看组织下的用户和动物统计
-- 组织状态管理
+步骤和检查项见 [DEPLOY.md](DEPLOY.md) 和 [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md)。
 
-## 数据说明
+## 已知限制
 
-应用使用模拟数据来演示功能。数据管理器 (`dataManager`) 会：
-
-- 自动生成示例用户、组织和动物数据
-- 模拟数据同步过程
-- 所有数据存储在内存中，刷新页面会重置数据
-
-## 开发说明
-
-这是一个 SaaS 管理平台，专注于系统管理功能，而不是 iOS app 的功能复制。主要区别：
-
-1. **管理视角**：从系统管理员的角度管理用户和数据
-2. **多租户支持**：支持组织/租户管理
-3. **数据同步**：管理 App 和服务器之间的数据同步
-4. **用户管理**：管理使用系统的用户，而不是直接管理动物
-
-在实际部署时，需要：
-1. 连接后端API
-2. 实现真实的数据持久化
-3. 添加用户认证和权限管理
-4. 实现真实的数据同步机制
-
-## 部署到 GitHub Pages
-
-### 自动部署（推荐）
-
-项目已配置 GitHub Actions 工作流，推送到 `main` 或 `master` 分支后会自动部署。
-
-#### 部署步骤：
-
-1. **在 GitHub 上创建仓库**
-   ```bash
-   # 如果还没有初始化 git
-   git init
-   git add .
-   git commit -m "Initial commit"
-   
-   # 添加远程仓库（替换为你的仓库地址）
-   git remote add origin https://github.com/yourusername/petraq-admin.git
-   git branch -M main
-   git push -u origin main
-   ```
-
-2. **启用 GitHub Pages**
-   - 进入仓库的 Settings → Pages
-   - Source 选择 "GitHub Actions"
-   - 保存设置
-
-3. **配置仓库名称（重要）**
-   - 如果仓库名称不是 `petraq-admin`，需要设置环境变量：
-   - 在仓库 Settings → Secrets and variables → Actions 中添加：
-     - Name: `VITE_BASE_PATH`
-     - Value: `/your-repo-name`（你的仓库名称，带前导斜杠）
-
-4. **触发部署**
-   - 推送代码到 main 分支会自动触发部署
-   - 或手动在 Actions 标签页中运行工作流
-
-### 手动部署
-
-如果需要手动部署：
-
-```bash
-# 构建项目
-npm run build
-
-# 将 dist 目录的内容推送到 gh-pages 分支
-# 可以使用 gh-pages 工具
-npm install -g gh-pages
-gh-pages -d dist
-```
-
-### 自定义域名
-
-如果使用自定义域名：
-1. 在仓库根目录创建 `CNAME` 文件，内容为你的域名
-2. 在 GitHub Pages 设置中配置自定义域名
-3. 将 `vite.config.ts` 中的 `base` 改为 `'/'`
-
-## 浏览器支持
-
-- Chrome (最新版本)
-- Firefox (最新版本)
-- Safari (最新版本)
-- Edge (最新版本)
+- 后端登录目前只返回家庭管理员角色，代码里平台级（超级管理员）的视图实际不会出现。
+- 系统设置页只显示信息，不能修改设置。
+- 后端没有通用的操作审计，操作记录页只有数据同步记录。
+- 没有数据导出功能。
 
 ## 许可证
 

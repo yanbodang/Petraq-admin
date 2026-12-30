@@ -110,6 +110,7 @@ export default function FamilyDeviceTrends({ groupId, token, userId, members }: 
   }, [days, deviceId, groupId, requestKey, subjectId, token]);
 
   const metrics = result?.key === requestKey ? result.data?.metrics : undefined;
+  const period: [number, number] | undefined = result?.data && [Date.parse(result.data.start), Date.parse(result.data.end)];
   return (
     <Card title={translate('成员设备指标趋势', 'Member device trends')}>
       <Space direction="vertical" style={{ width: '100%' }} size={16}>
@@ -144,8 +145,8 @@ export default function FamilyDeviceTrends({ groupId, token, userId, members }: 
                 ? <HeartReadings key={requestKey} data={result.data.rawHeart} days={days} />
                 : <Alert type="error" showIcon message={translate('无法读取原始心率和 HRV', 'Could not load raw heart rate and HRV')} />}
               <Row gutter={[16, 16]}>
-              <Col xs={24} lg={12}><MetricChart title={translate('体温', 'Temperature')} metric={metrics.temperature} days={days} /></Col>
-              <Col xs={24} lg={12}><MetricChart title={translate('电池电压', 'Battery voltage')} metric={metrics.battery_voltage} days={days} /></Col>
+              <Col xs={24} lg={12}><MetricChart title={translate('体温', 'Temperature')} metric={metrics.temperature} days={days} range={period} /></Col>
+              <Col xs={24} lg={12}><MetricChart title={translate('电池电压', 'Battery voltage')} metric={metrics.battery_voltage} days={days} range={period} /></Col>
               </Row>
             </>
           )}

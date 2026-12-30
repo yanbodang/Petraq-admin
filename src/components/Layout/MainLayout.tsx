@@ -19,6 +19,7 @@ import {
 } from '@ant-design/icons';
 import { AppLanguage, useLocale } from '../../i18n';
 import { useAuth } from '../../auth/AuthContext';
+import { useActiveGroup } from '../../hooks/useActiveGroup';
 
 const { Header, Sider, Content } = Layout;
 
@@ -31,6 +32,9 @@ export default function MainLayout() {
   const location = useLocation();
   const { t, translate, language, setLanguage, languageOptions } = useLocale();
   const { currentUser, logout } = useAuth();
+  const { groups, groupId, setGroupId } = useActiveGroup();
+  // A member or pet detail page belongs to the health section of the menu.
+  const selectedKey = location.pathname.startsWith('/subjects/') ? '/health' : location.pathname;
   const {
     token: { colorBgContainer },
   } = theme.useToken();
@@ -124,7 +128,7 @@ export default function MainLayout() {
         </div>
         <Menu
           mode="inline"
-          selectedKeys={[location.pathname]}
+          selectedKeys={[selectedKey]}
           items={menuItems}
           onClick={({ key }) => navigate(key)}
         />
@@ -148,7 +152,7 @@ export default function MainLayout() {
         </div>
         <Menu
           mode="inline"
-          selectedKeys={[location.pathname]}
+          selectedKeys={[selectedKey]}
           items={menuItems}
           onClick={({ key }) => { navigate(key); setMobileNavOpen(false); }}
         />
@@ -168,6 +172,14 @@ export default function MainLayout() {
             <h1 className="admin-title">{currentUser?.role === 'super_admin' ? t('app.title.super') : t('app.title.family')}</h1>
           </Space>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            {groups.length > 1 && <Select
+              size="small"
+              value={groupId}
+              onChange={setGroupId}
+              options={groups.map((group) => ({ value: group.id, label: group.name }))}
+              style={{ width: compact ? 130 : 170 }}
+              aria-label={translate('当前家庭', 'Current family')}
+            />}
             {!compact && <Select
               size="small"
               value={language}
