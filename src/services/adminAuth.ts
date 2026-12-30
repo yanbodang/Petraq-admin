@@ -48,6 +48,30 @@ export const adminAuthService = {
     }
   },
 
+  /**
+   * Asks the backend who the stored token belongs to and, when the name or email
+   * changed since sign-in, saves and returns the updated session. Returns null
+   * when there is nothing to update or the answer no longer applies.
+   */
+  async refreshSessionIdentity(token: string, signal: AbortSignal): Promise<AdminAuthSession | null> {
+    const response = await fetch(apiUrl('api/auth/session'), {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+      signal,
+    });
+    if (!response.ok) return null;
+
+    const { user } = await response.json() as { user?: Pick<AdminAuthUser, 'id' | 'name' | 'email'> };
+    const stored = adminAuthService.getSession();
+    // The session may have been replaced or signed out while the request was in flight.
+    if (signal.aborted || !user || !stored || stored.token !== token || stored.user.id !== user.id) return null;
+    if (stored.user.name === user.name && stored.user.email === user.email) return null;
+
+    const session: AdminAuthSession = { ...stored, user: { ...stored.user, name: user.name, email: user.email } };
+    window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    return session;
+  },
+
   async login(identifier: string, password: string): Promise<AdminAuthSession> {
     if (!identifier.trim() || !password.trim()) {
       throw new Error('请输入账号和密码');

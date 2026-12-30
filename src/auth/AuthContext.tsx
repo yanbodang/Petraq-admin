@@ -27,6 +27,20 @@ const AuthContext = createContext<AuthContextValue>({
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<AdminAuthSession | null>(() => adminAuthService.getSession());
 
+  const token = session?.token;
+
+  // The name and email shown in the header come from sign-in time; pick up later changes.
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    adminAuthService.refreshSessionIdentity(token, controller.signal)
+      .then((updated) => {
+        if (updated && !controller.signal.aborted) setSession((current) => (current?.token === token ? updated : current));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [token]);
+
   // The backend rejected the stored token: drop the session so the app returns to the sign-in page.
   useEffect(() => {
     const expire = () => {
