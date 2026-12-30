@@ -14,8 +14,9 @@ import { groupSyncService, type GroupDevice, type GroupMedicalRecord, type Subje
 import { ASSESSMENT_COLORS, METRIC_ORDER, SEVERITY_COLORS, compareMetrics, isStale, useLabels } from '../utils/labels';
 
 const TREND_METRICS = METRIC_ORDER.filter((key) => key !== 'resting_heart_rate' && key !== 'battery_voltage');
+const TREND_RANGES = [1, 7, 30, 90];
 
-function Trends({ groupId, token, type, id }: { groupId: string; token: string; type: SubjectType; id: string }) {
+function Trends({ groupId, token, type, id, latestAt }: { groupId: string; token: string; type: SubjectType; id: string; latestAt?: string }) {
   const { translate } = useLocale();
   const labels = useLabels();
   const [days, setDays] = useState(7);
@@ -31,20 +32,36 @@ function Trends({ groupId, token, type, id }: { groupId: string; token: string; 
   const charts = TREND_METRICS.filter((key) => hasValues(data?.metrics[key]));
   const score = data?.scoreTrend?.points.length ? data.scoreTrend : undefined;
   const distribution = data?.distribution ?? [];
+  const rangeLabel = (value: number) => (value === 1 ? translate('今天', 'Today') : translate(`${value} 天`, `${value} days`));
+  // An empty range usually means the newest data is older than it: say when that was, and offer the range that reaches it.
+  const latest = latestAt && period && dayjs(latestAt).isValid() && Date.parse(latestAt) < period[0] ? dayjs(latestAt) : undefined;
+  // Whole days rather than dayjs's rounding, which calls 27 days "a month".
+  const daysAgo = latest ? dayjs().diff(latest, 'day') : 0;
+  const reaching = latest && TREND_RANGES.find((value) => value > days && latest.valueOf() >= period![1] - value * 86400000);
 
   return (
     <Card
       title={translate('趋势', 'Trends')}
-      extra={<Segmented value={days} onChange={setDays} options={[
-        { value: 1, label: translate('今天', 'Today') },
-        { value: 7, label: translate('7 天', '7 days') },
-        { value: 30, label: translate('30 天', '30 days') },
-      ]} />}
+      extra={<Segmented value={days} onChange={setDays} options={TREND_RANGES.map((value) => ({ value, label: rangeLabel(value) }))} />}
     >
       {loading ? <Spin />
         : error ? <Alert type="error" showIcon message={translate('读取趋势失败', 'Failed to load trends')} description={error} />
         : !charts.length && !score && !distribution.length
-          ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={translate('这段时间暂无可展示数据', 'No data available for this period')} />
+          ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={(
+              <Space direction="vertical" size={8}>
+                <span>{translate('这段时间暂无可展示数据', 'No data available for this period')}</span>
+                {latest && (
+                  <Typography.Text type="secondary">
+                    {translate('最近一次数据在', 'The most recent data is from')}{' '}
+                    {latest.format(latest.isSame(dayjs(), 'year') ? translate('M月D日', 'MMM D') : translate('YYYY年M月D日', 'MMM D, YYYY'))}
+                    {translate('（', ' (')}{daysAgo ? translate(`${daysAgo} 天前`, `${daysAgo} days ago`) : labels.ago(latestAt)}{translate('）', ')')}
+                  </Typography.Text>
+                )}
+                {reaching && <Button onClick={() => setDays(reaching)}>{translate('查看', 'Show')} {rangeLabel(reaching)}</Button>}
+              </Space>
+            )} />
+          )
           : (
             <Row gutter={[16, 16]}>
               {score && (
@@ -128,6 +145,7 @@ export default function SubjectHealthPage() {
     ? snapshot?.peopleHealth.filter((row) => row.user_id === member.user_id)
     : snapshot?.petHealth.filter((row) => row.pet_id === id)) ?? [];
   const sortedReadings = [...readings].sort((a, b) => compareMetrics(a.metric_type, b.metric_type));
+  const latestAt = readings.map((row) => row.recorded_at).filter((time) => dayjs(time).isValid()).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
   const assessment = snapshot?.assessments.find((item) => item.subjectType === type && item.subjectId === id);
   const devices = snapshot?.devices.filter((device) => device.subject_type === type && device.subject_id === id) ?? [];
   const records = snapshot?.medicalRecords.filter((record) => record.subject_type === type && record.subject_id === id) ?? [];
@@ -206,7 +224,7 @@ export default function SubjectHealthPage() {
           </Row>
 
           <Alerts groupId={remote.groupId} token={session.token} type={type} id={id} />
-          <Trends groupId={remote.groupId} token={session.token} type={type} id={id} />
+          <Trends groupId={remote.groupId} token={session.token} type={type} id={id} latestAt={latestAt} />
 
           {member && currentUser && devices.some((device) => device.serial.startsWith('ios-ble:')) && (
             <FamilyDeviceTrends groupId={remote.groupId} token={session.token} userId={currentUser.id} members={[member]} />
